@@ -55,6 +55,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvSelectedCount: TextView
     private lateinit var ivQrSmall: ImageView
     private lateinit var btnReceiveMode: MaterialButton
+    private lateinit var btnConnect: MaterialButton
 
     private val selected = linkedMapOf<String, ShareItem>()
     private var isSharing = false
@@ -102,12 +103,17 @@ class MainActivity : AppCompatActivity() {
         tvSelectedCount = findViewById(R.id.tvSelectedCount)
         ivQrSmall = findViewById(R.id.ivQrSmall)
         btnReceiveMode = findViewById(R.id.btnReceiveMode)
+        btnConnect = findViewById(R.id.btnConnect)
 
         rvCategories.layoutManager = GridLayoutManager(this, 2)
         rvCategories.adapter = CategoryAdapter(categories) { openCategory(it.id) }
 
         btnBack.setOnClickListener { showHome() }
         btnReceiveMode.setOnClickListener { showReceiveModeDialog() }
+        btnConnect.setOnClickListener {
+            openCategory(4)
+            if (!isSharing) startSharing()
+        }
         updateReceiveModeButton()
         btnSelectMode.setOnClickListener { toggleSelectMode() }
         btnToggle.setOnClickListener {
@@ -477,10 +483,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startSharing() {
-        if (selected.isEmpty()) {
-            Toast.makeText(this, "Select at least one item first", Toast.LENGTH_SHORT).show()
-            return
-        }
         progress.visibility = View.VISIBLE
         io.execute {
             val prepared = selected.values.mapNotNull { item ->
@@ -500,10 +502,6 @@ class MainActivity : AppCompatActivity() {
             }
             runOnUiThread {
                 progress.visibility = View.GONE
-                if (prepared.isEmpty()) {
-                    Toast.makeText(this, "Could not prepare files", Toast.LENGTH_SHORT).show()
-                    return@runOnUiThread
-                }
                 val intent = Intent(this, ShareService::class.java).apply {
                     action = ShareService.ACTION_START
                     putStringArrayListExtra(ShareService.EXTRA_PATHS, ArrayList(prepared.map { it.path }))
@@ -511,6 +509,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 ContextCompat.startForegroundService(this, intent)
                 isSharing = true
+                btnToggle.isEnabled = true
                 btnToggle.text = "Stop Sharing"
                 val ip = ShareService.getLocalIpAddress(this)
                 serverUrl = "http://$ip:${ShareService.PORT}"
@@ -518,7 +517,8 @@ class MainActivity : AppCompatActivity() {
                 ivQrSmall.setImageBitmap(makeQr(serverUrl!!))
                 statusBar.visibility = View.VISIBLE
                 shareBar.visibility = View.VISIBLE
-                Toast.makeText(this, "Sharing ${prepared.size} item(s)", Toast.LENGTH_SHORT).show()
+                val message = if (prepared.isEmpty()) "LanDrop is ready to receive files" else "Sharing ${prepared.size} item(s)"
+                Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
             }
         }
     }
