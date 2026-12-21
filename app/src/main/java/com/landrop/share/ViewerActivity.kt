@@ -8,6 +8,7 @@ import android.os.Looper
 import android.view.View
 import android.widget.ImageButton
 import android.widget.ImageView
+import android.widget.MediaController
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -110,9 +111,14 @@ class ViewerActivity : AppCompatActivity() {
                 return
             }
             videoView.setVideoURI(uri)
+            val controls = MediaController(this)
+            controls.setAnchorView(videoView)
+            videoView.setMediaController(controls)
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             videoView.setOnPreparedListener { mp ->
                 mp.isLooping = false
                 videoView.start()
+                controls.show(3500)
             }
             videoView.setOnErrorListener { _, _, _ ->
                 Toast.makeText(this, "Cannot play video", Toast.LENGTH_SHORT).show()
@@ -198,6 +204,7 @@ class ViewerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         handler.removeCallbacks(tick)
         mediaPlayer?.release()
         mediaPlayer = null
