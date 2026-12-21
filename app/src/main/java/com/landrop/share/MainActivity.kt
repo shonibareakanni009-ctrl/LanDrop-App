@@ -558,6 +558,10 @@ class MainActivity : AppCompatActivity() {
             }
             runOnUiThread {
                 progress.visibility = View.GONE
+                if (selected.isNotEmpty() && prepared.isEmpty()) {
+                    Toast.makeText(this, "Could not prepare the selected files", Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
                 val intent = Intent(this, ShareService::class.java).apply {
                     action = ShareService.ACTION_START
                     putStringArrayListExtra(ShareService.EXTRA_PATHS, ArrayList(prepared.map { it.path }))
