@@ -14,6 +14,7 @@ import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.provider.MediaStore
 import android.view.LayoutInflater
 import android.view.View
@@ -498,16 +499,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadFiles(): List<ShareItem> {
+        val receiveParent = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir
+        val receivedRoot = File(receiveParent, "LanDrop/Received")
         val roots = listOf(
             File("/storage/emulated/0/Download"),
-            File("/storage/emulated/0/Documents")
+            File("/storage/emulated/0/Documents"),
+            receivedRoot
         ).filter { it.exists() }
 
         val out = mutableListOf<ShareItem>()
         val exts = setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "zip", "rar", "7z", "apk")
         for (root in roots) {
             root.listFiles()?.sortedByDescending { it.lastModified() }?.forEach { f ->
-                if (f.isFile && f.extension.lowercase() in exts && out.size < 200) {
+                if (f.isFile && (root == receivedRoot || f.extension.lowercase() in exts) && out.size < 200) {
                     out.add(
                         ShareItem(
                             id = "file:${f.absolutePath}",
