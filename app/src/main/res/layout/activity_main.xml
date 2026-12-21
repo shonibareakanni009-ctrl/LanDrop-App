@@ -36,6 +36,18 @@
                 android:text="Browse &amp; share files on Wi‑Fi"
                 android:textColor="#9AA0B4"
                 android:textSize="14sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnReceiveMode"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginTop="12dp"
+                android:text="Receiving: Manual"
+                android:textAllCaps="false"
+                android:textSize="12sp"
+                android:textColor="#C4B5FD"
+                app:strokeColor="#62528A" />
         </LinearLayout>
 
         <androidx.recyclerview.widget.RecyclerView
