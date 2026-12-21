@@ -649,7 +649,8 @@ class MainActivity : AppCompatActivity() {
             h.title.text = c.title
             h.count.text = if (c.count > 0) "${c.count} items" else "Open"
             h.icon.setImageResource(c.iconRes)
-            h.icon.setColorFilter(0xFFA78BFA.toInt())
+            val accents = intArrayOf(0xFF2563EB.toInt(), 0xFFEA580C.toInt(), 0xFF059669.toInt(), 0xFF7C3AED.toInt(), 0xFFD97706.toInt())
+            h.icon.setColorFilter(accents[pos % accents.size])
             h.itemView.setOnClickListener { onClick(c) }
         }
         fun updateCounts(counts: List<Int>) {
