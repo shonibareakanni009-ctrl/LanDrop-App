@@ -48,6 +48,18 @@
                 android:textSize="12sp"
                 android:textColor="#C4B5FD"
                 app:strokeColor="#62528A" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnConnect"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="10dp"
+                android:text="Connect to PC / Receive files"
+                android:textAllCaps="false"
+                android:textSize="14sp"
+                android:textColor="#FFFFFF"
+                android:backgroundTint="#7C3AED"
+                app:cornerRadius="24dp" />
         </LinearLayout>
 
         <androidx.recyclerview.widget.RecyclerView
