@@ -1,6 +1,9 @@
 package com.landrop.share
 
 import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -62,6 +65,35 @@ class MainActivity : AppCompatActivity() {
     private var selectMode = false
     private var currentCategory = -1
     private var serverUrl: String? = null
+    private var requestReceiverRegistered = false
+
+    private val requestEventsReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val event = intent?.action ?: return
+            if (event == ShareService.ACTION_CONNECTION_REQUEST_EVENT) {
+                val id = intent.getStringExtra(ShareService.EXTRA_REQUEST_ID) ?: return
+                val peer = intent.getStringExtra("peer") ?: "A device on your network"
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("LanDrop connection request")
+                    .setMessage("$peer wants to connect. Approve only if you recognize this device.")
+                    .setPositiveButton("Approve") { _, _ -> sendServiceDecision(ShareService.ACTION_APPROVE_CONNECTION, ShareService.EXTRA_REQUEST_ID, id) }
+                    .setNegativeButton("Reject") { _, _ -> sendServiceDecision(ShareService.ACTION_REJECT_CONNECTION, ShareService.EXTRA_REQUEST_ID, id) }
+                    .setOnCancelListener { sendServiceDecision(ShareService.ACTION_REJECT_CONNECTION, ShareService.EXTRA_REQUEST_ID, id) }
+                    .show()
+            } else if (event == ShareService.ACTION_TRANSFER_REQUEST_EVENT) {
+                val id = intent.getStringExtra(ShareService.EXTRA_TRANSFER_ID) ?: return
+                val fileName = intent.getStringExtra("file_name") ?: "Incoming file"
+                val peer = intent.getStringExtra("peer") ?: "Connected device"
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Approve incoming file?")
+                    .setMessage("$peer wants to send $fileName. Accept this file?")
+                    .setPositiveButton("Accept") { _, _ -> sendServiceDecision(ShareService.ACTION_APPROVE_TRANSFER, ShareService.EXTRA_TRANSFER_ID, id) }
+                    .setNegativeButton("Reject") { _, _ -> sendServiceDecision(ShareService.ACTION_REJECT_TRANSFER, ShareService.EXTRA_TRANSFER_ID, id) }
+                    .setOnCancelListener { sendServiceDecision(ShareService.ACTION_REJECT_TRANSFER, ShareService.EXTRA_TRANSFER_ID, id) }
+                    .show()
+            }
+        }
+    }
     private val io = Executors.newSingleThreadExecutor()
 
     private val categories = listOf(
@@ -79,6 +111,30 @@ class MainActivity : AppCompatActivity() {
     private val requestNotificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
+
+    override fun onStart() {
+        super.onStart()
+        if (!requestReceiverRegistered) {
+            val filter = IntentFilter().apply {
+                addAction(ShareService.ACTION_CONNECTION_REQUEST_EVENT)
+                addAction(ShareService.ACTION_TRANSFER_REQUEST_EVENT)
+            }
+            ContextCompat.registerReceiver(this, requestEventsReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            requestReceiverRegistered = true
+        }
+    }
+
+    override fun onStop() {
+        if (requestReceiverRegistered) {
+            unregisterReceiver(requestEventsReceiver)
+            requestReceiverRegistered = false
+        }
+        super.onStop()
+    }
+
+    private fun sendServiceDecision(action: String, extra: String, id: String) {
+        startService(Intent(this, ShareService::class.java).setAction(action).putExtra(extra, id))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
