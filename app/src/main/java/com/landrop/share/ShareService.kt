@@ -145,6 +145,9 @@ class ShareService : Service() {
     private fun stopServer() {
         try { server?.stop() } catch (_: Exception) {}
         server = null
+        val notificationManager = getSystemService(NotificationManager::class.java)
+        requests.keys.forEach { notificationManager.cancel(it.hashCode()) }
+        transferDecisions.keys.forEach { notificationManager.cancel(it.hashCode()) }
         requests.clear()
         sessions.clear()
         lastRequestByIp.clear()
