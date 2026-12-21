@@ -1,11 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.LanDrop" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="colorPrimary">#6C5CE7</item>
-        <item name="colorPrimaryContainer">#4834D4</item>
+    <style name="Theme.LanDrop" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">#2563EB</item>
+        <item name="colorSecondary">#F59E0B</item>
+        <item name="colorSurface">#FFFFFF</item>
+        <item name="colorOnSurface">#17233B</item>
+        <item name="colorPrimaryContainer">#DBEAFE</item>
         <item name="colorOnPrimary">#FFFFFF</item>
-        <item name="android:statusBarColor">#1A1A2E</item>
-        <item name="android:navigationBarColor">#1A1A2E</item>
-        <item name="android:windowBackground">#1A1A2E</item>
+        <item name="android:statusBarColor">#F4F7FC</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:windowBackground">#F4F7FC</item>
     </style>
 </resources>
