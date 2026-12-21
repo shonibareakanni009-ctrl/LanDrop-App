@@ -16,7 +16,7 @@ Open **Receiving: Manual / Automatic** on the LanDrop home screen:
 - **Manual (default):** each incoming file creates a notification with Accept and Reject actions.
 - **Automatic:** files are saved after the peer's connection has been approved. Connection approval is still required in both modes.
 
-Received files are saved in the app's external Downloads folder under `LanDrop/Received` (normally visible under Android/data/com.landrop.share/files/Download/LanDrop/Received in file managers that expose app-specific storage).
+Received files are saved to the public `Download/LanDrop/Received` folder on Android 10 and newer, so they can be found in the phone's Files app. On older Android versions, the app uses its app-specific Downloads folder.
 
 Connection approvals expire after two minutes. Approved browser sessions expire after 30 minutes or when sharing is stopped. Manual file approvals time out after 90 seconds.
 
@@ -24,7 +24,7 @@ Connection approvals expire after two minutes. Approved browser sessions expire 
 
 The project uses Gradle 8.7, Android Gradle Plugin 8.5.2, Kotlin 1.9.24, and JDK 17.
 
-GitHub Actions builds an APK on pushes to `main`/`master`, pull requests targeting those branches, or a manual workflow run. If signing secrets are not configured, it produces a debug APK. Download it from **Actions → the workflow run → Artifacts**.
+The **Build Signed APK** GitHub Actions workflow runs on pushes to `main`/`master`, pull requests targeting those branches, or a manual workflow run. When the repository signing secrets are configured, it runs `assembleRelease` and uploads the signed release APK as the `landrop-apk` artifact. If the keystore secrets are absent, it falls back to a debug APK. Download the artifact from **Actions → the workflow run → Artifacts**. A successful compile alone is not a signed build; confirm the workflow's signing step and release artifact.
 
 ### Optional release signing secrets
 
@@ -34,6 +34,11 @@ GitHub Actions builds an APK on pushes to `main`/`master`, pull requests targeti
 | `KEY_ALIAS` | Signing key alias |
 | `KEY_PASSWORD` | Signing key password |
 | `STORE_PASSWORD` | Keystore password |
+
+## Media experience
+
+- The Videos category displays video thumbnails and duration labels in a poster-style grid.
+- Opening a video launches the built-in player with play/pause, seek, and playback controls. The screen stays awake while a video is playing.
 
 ## Notes
 
