@@ -22,6 +22,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.GridLayoutManager
@@ -53,6 +54,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvUrl: TextView
     private lateinit var tvSelectedCount: TextView
     private lateinit var ivQrSmall: ImageView
+    private lateinit var btnReceiveMode: MaterialButton
 
     private val selected = linkedMapOf<String, ShareItem>()
     private var isSharing = false
@@ -72,6 +74,10 @@ class MainActivity : AppCompatActivity() {
     private val requestPerms = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { refreshHomeCounts() }
+
+    private val requestNotificationPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -95,11 +101,14 @@ class MainActivity : AppCompatActivity() {
         tvUrl = findViewById(R.id.tvUrl)
         tvSelectedCount = findViewById(R.id.tvSelectedCount)
         ivQrSmall = findViewById(R.id.ivQrSmall)
+        btnReceiveMode = findViewById(R.id.btnReceiveMode)
 
         rvCategories.layoutManager = GridLayoutManager(this, 2)
         rvCategories.adapter = CategoryAdapter(categories) { openCategory(it.id) }
 
         btnBack.setOnClickListener { showHome() }
+        btnReceiveMode.setOnClickListener { showReceiveModeDialog() }
+        updateReceiveModeButton()
         btnSelectMode.setOnClickListener { toggleSelectMode() }
         btnToggle.setOnClickListener {
             if (isSharing) stopSharing() else startSharing()
@@ -130,9 +139,44 @@ class MainActivity : AppCompatActivity() {
         })
 
         ensurePerms()
+        ensureNotificationPermission()
         showHome()
         refreshHomeCounts()
         updateSelectedUi()
+    }
+
+    private fun ensureNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    private fun showReceiveModeDialog() {
+        val prefs = getSharedPreferences(ShareService.PREFS_NAME, MODE_PRIVATE)
+        val current = prefs.getString(ShareService.PREF_RECEIVE_MODE, ShareService.RECEIVE_MANUAL)
+        val selectedIndex = if (current == ShareService.RECEIVE_AUTOMATIC) 1 else 0
+        AlertDialog.Builder(this)
+            .setTitle("Incoming file approval")
+            .setMessage("Connection requests always require your approval. This setting controls what happens after a device is connected.")
+            .setSingleChoiceItems(arrayOf(
+                "Manual approval — approve each incoming file",
+                "Automatic — save incoming files after connection approval"
+            ), selectedIndex) { dialog, which ->
+                val mode = if (which == 1) ShareService.RECEIVE_AUTOMATIC else ShareService.RECEIVE_MANUAL
+                prefs.edit().putString(ShareService.PREF_RECEIVE_MODE, mode).apply()
+                updateReceiveModeButton()
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun updateReceiveModeButton() {
+        val mode = getSharedPreferences(ShareService.PREFS_NAME, MODE_PRIVATE)
+            .getString(ShareService.PREF_RECEIVE_MODE, ShareService.RECEIVE_MANUAL)
+        btnReceiveMode.text = if (mode == ShareService.RECEIVE_AUTOMATIC) "Receiving: Automatic" else "Receiving: Manual"
     }
 
     private fun ensurePerms() {
