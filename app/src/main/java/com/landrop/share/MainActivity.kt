@@ -11,6 +11,8 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.drawable.Drawable
+import android.media.ThumbnailUtils
+import android.util.Size
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -669,7 +671,18 @@ class MainActivity : AppCompatActivity() {
         override fun getItemCount() = items.size
         override fun onBindViewHolder(h: VH, pos: Int) {
             val item = items[pos]
-            h.thumb.setImageURI(item.mediaUri)
+            if (item.type == ShareItem.Type.VIDEO) {
+                try {
+                    val videoFile = File(item.path)
+                    val bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        ThumbnailUtils.createVideoThumbnail(videoFile, Size(480, 320), null)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        ThumbnailUtils.createVideoThumbnail(item.path, MediaStore.Images.Thumbnails.MINI_KIND)
+                    }
+                    if (bitmap != null) h.thumb.setImageBitmap(bitmap) else h.thumb.setImageURI(item.mediaUri)
+                } catch (_: Exception) { h.thumb.setImageURI(item.mediaUri) }
+            } else h.thumb.setImageURI(item.mediaUri)
             if (item.type == ShareItem.Type.VIDEO && item.durationMs > 0) {
                 h.duration.visibility = View.VISIBLE
                 h.duration.text = fmtDur(item.durationMs)
