@@ -314,7 +314,10 @@ class ShareService : Service() {
         private fun connectionStatus(session: IHTTPSession): Response {
             val id = session.parms["id"] ?: return jsonResponse(Response.Status.BAD_REQUEST, "{\"state\":\"invalid\"}")
             val request = requests[id] ?: return jsonResponse(Response.Status.NOT_FOUND, "{\"state\":\"expired\"}")
-            if (request.state == "pending" && System.currentTimeMillis() - request.createdAt > CONNECTION_TTL_MS) request.state = "expired"
+            if (request.state == "pending" && System.currentTimeMillis() - request.createdAt > CONNECTION_TTL_MS) {
+                request.state = "expired"
+                getSystemService(NotificationManager::class.java).cancel(request.id.hashCode())
+            }
             val tokenPart = if (request.state == "approved" && request.token != null) ",\"token\":${jsonQuote(request.token!!)}" else ""
             return jsonResponse(Response.Status.OK, "{\"state\":${jsonQuote(request.state)}$tokenPart}")
         }
@@ -357,7 +360,10 @@ class ShareService : Service() {
                     transferDecisions[decision.id] = decision
                     notifyTransferRequest(decision)
                     val accepted = try { decision.latch.await(90, TimeUnit.SECONDS) && decision.approved }
-                    finally { transferDecisions.remove(decision.id) }
+                    finally {
+                        transferDecisions.remove(decision.id)
+                        getSystemService(NotificationManager::class.java).cancel(decision.id.hashCode())
+                    }
                     if (!accepted) return jsonResponse(Response.Status.FORBIDDEN, "{\"ok\":false,\"error\":\"Transfer was rejected or timed out.\"}")
                 }
                 val directory = receiveDirectory()
