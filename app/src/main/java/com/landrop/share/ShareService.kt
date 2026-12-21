@@ -231,6 +231,13 @@ class ShareService : Service() {
         getSystemService(NotificationManager::class.java).cancel(decision.id.hashCode())
     }
 
+    private fun sessionToken(session: IHTTPSession): String? {
+        val cookieHeader = session.headers["cookie"] ?: return null
+        return cookieHeader.split(';').asSequence().map { it.trim() }
+            .firstOrNull { it.startsWith("landrop_session=") }
+            ?.substringAfter("landrop_session=")
+    }
+
     private fun isValidSession(token: String?, peerIp: String?): Boolean {
         if (token.isNullOrBlank() || peerIp.isNullOrBlank()) return false
         val grant = sessions[token] ?: return false
@@ -318,21 +325,24 @@ class ShareService : Service() {
                 request.state = "expired"
                 getSystemService(NotificationManager::class.java).cancel(request.id.hashCode())
             }
-            val tokenPart = if (request.state == "approved" && request.token != null) ",\"token\":${jsonQuote(request.token!!)}" else ""
-            return jsonResponse(Response.Status.OK, "{\"state\":${jsonQuote(request.state)}$tokenPart}")
+            val response = jsonResponse(Response.Status.OK, "{\"state\":${jsonQuote(request.state)}}")
+            if (request.state == "approved" && request.token != null) {
+                response.addHeader("Set-Cookie", "landrop_session=${request.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=1800")
+            }
+            return response
         }
 
         private fun listSharedFiles(session: IHTTPSession): Response {
-            val token = session.parms["token"]
+            val token = sessionToken(session)
             if (!isValidSession(token, session.remoteIpAddress)) return forbidden()
             val json = sharedFiles.filter { it.second.isFile && it.second.canRead() }.joinToString(prefix = "[", postfix = "]") { (name, file) ->
-                "{\"name\":${jsonQuote(name)},\"size\":${file.length()},\"url\":${jsonQuote("/download/" + URLEncoder.encode(name, "UTF-8") + "?token=" + URLEncoder.encode(token, "UTF-8"))}}"
+                "{\"name\":${jsonQuote(name)},\"size\":${file.length()},\"url\":${jsonQuote("/download/" + URLEncoder.encode(name, "UTF-8"))}}"
             }
             return jsonResponse(Response.Status.OK, json)
         }
 
         private fun downloadFile(session: IHTTPSession, uri: String): Response {
-            val token = session.parms["token"]
+            val token = sessionToken(session)
             if (!isValidSession(token, session.remoteIpAddress)) return forbidden()
             val encodedName = uri.removePrefix("/download/")
             val name = try { URLDecoder.decode(encodedName, "UTF-8") } catch (_: Exception) { encodedName }
@@ -345,7 +355,7 @@ class ShareService : Service() {
         }
 
         private fun uploadFile(session: IHTTPSession): Response {
-            val token = session.parms["token"]
+            val token = sessionToken(session)
             if (!isValidSession(token, session.remoteIpAddress)) return forbidden()
             val tempFiles = HashMap<String, String>()
             session.parseBody(tempFiles)
@@ -392,22 +402,22 @@ button:disabled{opacity:.55;cursor:wait}input{max-width:100%}.file{display:flex;
 <h2>Send files to this phone</h2><p class="muted">Incoming transfers follow the phone's Automatic or Manual receiving setting.</p>
 <input id="uploadInput" type="file" multiple><p><button id="uploadBtn">Send selected files</button></p><p id="uploadStatus" class="status" role="status"></p></section>
 </main><script>
-let sessionToken=null;const statusEl=document.getElementById('status');const connectBtn=document.getElementById('connectBtn');
+const statusEl=document.getElementById('status');const connectBtn=document.getElementById('connectBtn');
 connectBtn.onclick=async()=>{connectBtn.disabled=true;statusEl.textContent='Sending connection request…';
 try{const response=await fetch('/api/request',{method:'POST'});const data=await response.json();
 if(!data.requestId){statusEl.textContent=data.message||'Could not request access.';connectBtn.disabled=false;return;}
 statusEl.textContent='Request sent. Approve it in the LanDrop notification on your phone.';
 for(let i=0;i<120;i++){await new Promise(r=>setTimeout(r,1000));const check=await fetch('/api/status?id='+encodeURIComponent(data.requestId),{cache:'no-store'});const state=await check.json();
-if(state.state==='approved'){sessionToken=state.token;statusEl.textContent='Connected. You can now send and receive files.';document.getElementById('files').style.display='block';await loadFiles();return;}
+if(state.state==='approved'){statusEl.textContent='Connected. You can now send and receive files.';document.getElementById('files').style.display='block';await loadFiles();return;}
 if(state.state==='rejected'||state.state==='expired'){statusEl.textContent=state.state==='rejected'?'Connection rejected on the phone.':'Request expired. Try again.';connectBtn.disabled=false;return;}}
 statusEl.textContent='No response yet. Please try again.';connectBtn.disabled=false;
 }catch(e){statusEl.textContent='Connection error. Check that both devices are on the same Wi-Fi.';connectBtn.disabled=false;}};
 async function loadFiles(){const box=document.getElementById('fileList');box.textContent='Loading…';
-try{const response=await fetch('/api/files?token='+encodeURIComponent(sessionToken),{cache:'no-store'});if(!response.ok)throw new Error('Session expired');const items=await response.json();box.textContent='';
+try{const response=await fetch('/api/files',{cache:'no-store'});if(!response.ok)throw new Error('Session expired');const items=await response.json();box.textContent='';
 if(!items.length){box.textContent='No files currently selected for sharing.';return;}
 items.forEach(item=>{const row=document.createElement('div');row.className='file';const name=document.createElement('span');name.textContent=item.name+' · '+item.size+' bytes';const link=document.createElement('a');link.textContent='Download';link.href=item.url;row.append(name,link);box.appendChild(row);});
 }catch(e){box.textContent=e.message||'Could not load files.';}}
-function uploadFile(file,out){return new Promise((resolve,reject)=>{const xhr=new XMLHttpRequest();xhr.open('POST','/api/upload?token='+encodeURIComponent(sessionToken));xhr.upload.onprogress=e=>{if(e.lengthComputable)out.textContent='Uploading '+file.name+': '+Math.round(e.loaded/e.total*100)+'%';};xhr.upload.onload=()=>{out.textContent='File sent. Waiting for approval on the phone if Manual mode is enabled…';};xhr.onload=()=>{let result={};try{result=JSON.parse(xhr.responseText);}catch(e){}if(xhr.status>=200&&xhr.status<300&&result.ok)resolve(result);else reject(new Error(result.error||'Upload failed for '+file.name));};xhr.onerror=()=>reject(new Error('Network error while sending '+file.name));xhr.onabort=()=>reject(new Error('Upload cancelled for '+file.name));const data=new FormData();data.append('file',file,file.name);xhr.send(data);});}
+function uploadFile(file,out){return new Promise((resolve,reject)=>{const xhr=new XMLHttpRequest();xhr.open('POST','/api/upload');xhr.upload.onprogress=e=>{if(e.lengthComputable)out.textContent='Uploading '+file.name+': '+Math.round(e.loaded/e.total*100)+'%';};xhr.upload.onload=()=>{out.textContent='File sent. Waiting for approval on the phone if Manual mode is enabled…';};xhr.onload=()=>{let result={};try{result=JSON.parse(xhr.responseText);}catch(e){}if(xhr.status>=200&&xhr.status<300&&result.ok)resolve(result);else reject(new Error(result.error||'Upload failed for '+file.name));};xhr.onerror=()=>reject(new Error('Network error while sending '+file.name));xhr.onabort=()=>reject(new Error('Upload cancelled for '+file.name));const data=new FormData();data.append('file',file,file.name);xhr.send(data);});}
 document.getElementById('uploadBtn').onclick=async()=>{const input=document.getElementById('uploadInput');const chosen=Array.from(input.files||[]);const out=document.getElementById('uploadStatus');if(!chosen.length){out.textContent='Choose one or more files first.';return;}
 const button=document.getElementById('uploadBtn');button.disabled=true;
 try{for(let i=0;i<chosen.length;i++){const file=chosen[i];out.textContent='Preparing '+file.name+' ('+(i+1)+' of '+chosen.length+')…';const result=await uploadFile(file,out);out.textContent='Received '+result.name+' successfully.';}
