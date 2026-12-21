@@ -12,6 +12,23 @@ Evolve LanDrop from a one-way Android-to-browser downloader into a secure, two-w
 - The current browser page is download-only. There is no upload endpoint, pairing flow, connection approval, receive-mode setting, or incoming-transfer workflow.
 - Existing GitHub Actions workflow builds a debug APK when signing secrets are absent and a signed release APK when configured.
 
+## Implementation status in the current feature branch
+
+Implemented in the current pull request:
+- Browser connection requests with actionable phone notifications and in-app approval dialogs while LanDrop is foregrounded.
+- Explicit approval is required before the browser can list, download, or upload files.
+- Connection requests expire after two minutes; approved sessions expire after thirty minutes or when sharing stops.
+- Session tokens are bound to the IP address that requested approval.
+- Manual receiving is the default and prompts for each incoming file; Automatic mode saves after connection approval.
+- A receive-only entry point can start a session without selecting phone files.
+- The browser client can upload one or more files with progress feedback and download the selected phone files.
+- Accepted uploads use app-specific storage and collision-safe filenames.
+
+Not yet included:
+- Dedicated native Android-to-Android peer-to-peer clients; a second phone can currently use its browser as the browser client.
+- End-to-end encryption for the local HTTP link. Session/IP checks do not protect traffic from a network observer. Use trusted private Wi-Fi only.
+- A full transfer-history screen, background resumable transfers, download progress, or automated device-discovery pairing.
+
 ## Product behaviour and security rules
 
 ### Connection request approval
