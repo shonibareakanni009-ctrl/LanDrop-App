@@ -258,8 +258,8 @@ class ShareService : Service() {
     }
 
     private fun jsonQuote(value: String): String {
-        val escaped = value.replace("\\\\", "\\\\\\\\").replace("\"", "\\\\\"")
-            .replace("\n", "\\\\n").replace("\r", "\\\\r").replace("\t", "\\\\t")
+        val escaped = value.replace("\\", "\\\\").replace("\"", "\\\"")
+            .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
         return "\"${escaped}\""
     }
 
