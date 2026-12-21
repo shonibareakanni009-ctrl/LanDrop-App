@@ -38,6 +38,8 @@ class ShareService : Service() {
         const val EXTRA_NAMES = "names"
         const val EXTRA_REQUEST_ID = "request_id"
         const val EXTRA_TRANSFER_ID = "transfer_id"
+        const val ACTION_CONNECTION_REQUEST_EVENT = "com.landrop.share.CONNECTION_REQUEST_EVENT"
+        const val ACTION_TRANSFER_REQUEST_EVENT = "com.landrop.share.TRANSFER_REQUEST_EVENT"
         const val PREFS_NAME = "landrop_preferences"
         const val PREF_RECEIVE_MODE = "receive_mode"
         const val RECEIVE_MANUAL = "manual"
@@ -72,10 +74,13 @@ class ShareService : Service() {
     private data class ConnectionRequest(
         val id: String,
         val peer: String,
+        val peerIp: String,
         val createdAt: Long,
         @Volatile var state: String = "pending",
         @Volatile var token: String? = null
     )
+    private data class SessionGrant(val peerIp: String, val expiresAt: Long)
+
     private data class TransferDecision(
         val id: String,
         val peer: String,
@@ -86,7 +91,7 @@ class ShareService : Service() {
     )
 
     private val requests = ConcurrentHashMap<String, ConnectionRequest>()
-    private val sessions = ConcurrentHashMap<String, Long>()
+    private val sessions = ConcurrentHashMap<String, SessionGrant>()
     private val transferDecisions = ConcurrentHashMap<String, TransferDecision>()
     private val lastRequestByIp = ConcurrentHashMap<String, Long>()
     private var server: FileServer? = null
@@ -176,6 +181,8 @@ class ShareService : Service() {
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Reject", serviceAction(ACTION_REJECT_CONNECTION, EXTRA_REQUEST_ID, request.id, id * 2 + 1))
             .build()
         getSystemService(NotificationManager::class.java).notify(id, notification)
+        sendBroadcast(Intent(ACTION_CONNECTION_REQUEST_EVENT).setPackage(packageName)
+            .putExtra(EXTRA_REQUEST_ID, request.id).putExtra("peer", request.peer))
     }
 
     private fun notifyTransferRequest(decision: TransferDecision) {
@@ -191,6 +198,9 @@ class ShareService : Service() {
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Reject", serviceAction(ACTION_REJECT_TRANSFER, EXTRA_TRANSFER_ID, decision.id, id * 2 + 1))
             .build()
         getSystemService(NotificationManager::class.java).notify(id, notification)
+        sendBroadcast(Intent(ACTION_TRANSFER_REQUEST_EVENT).setPackage(packageName)
+            .putExtra(EXTRA_TRANSFER_ID, decision.id).putExtra("peer", decision.peer)
+            .putExtra("file_name", decision.fileName).putExtra("file_size", decision.size))
     }
 
     private fun approveConnection(id: String?) {
@@ -201,7 +211,7 @@ class ShareService : Service() {
         val token = UUID.randomUUID().toString() + UUID.randomUUID().toString().replace("-", "")
         request.token = token
         request.state = "approved"
-        sessions[token] = System.currentTimeMillis() + SESSION_TTL_MS
+        sessions[token] = SessionGrant(request.peerIp, System.currentTimeMillis() + SESSION_TTL_MS)
         getSystemService(NotificationManager::class.java).cancel(request.id.hashCode())
     }
 
@@ -218,11 +228,11 @@ class ShareService : Service() {
         getSystemService(NotificationManager::class.java).cancel(decision.id.hashCode())
     }
 
-    private fun isValidSession(token: String?): Boolean {
-        if (token.isNullOrBlank()) return false
-        val expiresAt = sessions[token] ?: return false
-        if (System.currentTimeMillis() > expiresAt) { sessions.remove(token); return false }
-        return true
+    private fun isValidSession(token: String?, peerIp: String?): Boolean {
+        if (token.isNullOrBlank() || peerIp.isNullOrBlank()) return false
+        val grant = sessions[token] ?: return false
+        if (System.currentTimeMillis() > grant.expiresAt) { sessions.remove(token); return false }
+        return grant.peerIp == peerIp
     }
 
     private fun receiveDirectory(): File {
@@ -283,12 +293,16 @@ class ShareService : Service() {
         private fun requestConnection(session: IHTTPSession): Response {
             val ip = session.remoteIpAddress ?: "Unknown device"
             val now = System.currentTimeMillis()
-            if (now - (lastRequestByIp[ip] ?: 0L) < 8_000L) return jsonResponse(Response.Status.OK, "{\"state\":\"pending\",\"message\":\"A request was recently submitted from this device.\"}")
+            if (now - (lastRequestByIp[ip] ?: 0L) < 8_000L) {
+                val existing = requests.values.firstOrNull { it.peerIp == ip && it.state == "pending" }
+                return if (existing != null) jsonResponse(Response.Status.OK, "{\"state\":\"pending\",\"requestId\":${jsonQuote(existing.id)}}")
+                else jsonResponse(Response.Status.OK, "{\"state\":\"busy\",\"message\":\"A request was recently submitted from this device.\"}")
+            }
             lastRequestByIp[ip] = now
             requests.entries.removeIf { now - it.value.createdAt > CONNECTION_TTL_MS * 2 }
             if (requests.size >= 20) return jsonResponse(Response.Status.BAD_REQUEST, "{\"state\":\"busy\",\"message\":\"Too many pending requests.\"}")
             val agent = session.headers["user-agent"]?.take(70)?.replace(Regex("[\\r\\n]"), " ") ?: "Browser"
-            val request = ConnectionRequest(UUID.randomUUID().toString(), "$agent · $ip", now)
+            val request = ConnectionRequest(UUID.randomUUID().toString(), "$agent · $ip", ip, now)
             requests[request.id] = request
             notifyConnectionRequest(request)
             return jsonResponse(Response.Status.OK, "{\"state\":\"pending\",\"requestId\":${jsonQuote(request.id)}}")
@@ -304,7 +318,7 @@ class ShareService : Service() {
 
         private fun listSharedFiles(session: IHTTPSession): Response {
             val token = session.parms["token"]
-            if (!isValidSession(token)) return forbidden()
+            if (!isValidSession(token, session.remoteIpAddress)) return forbidden()
             val json = sharedFiles.filter { it.second.isFile && it.second.canRead() }.joinToString(prefix = "[", postfix = "]") { (name, file) ->
                 "{\"name\":${jsonQuote(name)},\"size\":${file.length()},\"url\":${jsonQuote("/download/" + URLEncoder.encode(name, "UTF-8") + "?token=" + URLEncoder.encode(token, "UTF-8"))}}"
             }
@@ -313,7 +327,7 @@ class ShareService : Service() {
 
         private fun downloadFile(session: IHTTPSession, uri: String): Response {
             val token = session.parms["token"]
-            if (!isValidSession(token)) return forbidden()
+            if (!isValidSession(token, session.remoteIpAddress)) return forbidden()
             val encodedName = uri.removePrefix("/download/")
             val name = try { URLDecoder.decode(encodedName, "UTF-8") } catch (_: Exception) { encodedName }
             val pair = sharedFiles.find { it.first == name && it.second.isFile && it.second.canRead() }
@@ -326,7 +340,7 @@ class ShareService : Service() {
 
         private fun uploadFile(session: IHTTPSession): Response {
             val token = session.parms["token"]
-            if (!isValidSession(token)) return forbidden()
+            if (!isValidSession(token, session.remoteIpAddress)) return forbidden()
             val tempFiles = HashMap<String, String>()
             session.parseBody(tempFiles)
             val tempPath = tempFiles["file"] ?: return jsonResponse(Response.Status.BAD_REQUEST, "{\"ok\":false,\"error\":\"No file was received.\"}")
