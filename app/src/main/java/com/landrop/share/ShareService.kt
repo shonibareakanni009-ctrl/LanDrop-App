@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
+import android.content.ContentValues
 import android.content.Intent
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -252,6 +253,35 @@ class ShareService : Service() {
         return File(parent, "LanDrop/Received").apply { mkdirs() }
     }
 
+    private fun saveReceivedFile(temp: File, displayName: String): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val relativePath = Environment.DIRECTORY_DOWNLOADS + "/LanDrop/Received"
+            val extension = displayName.substringAfterLast('.', "").lowercase()
+            val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "application/octet-stream"
+            val values = ContentValues().apply {
+                put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+                put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Could not create the LanDrop receive file")
+            try {
+                contentResolver.openOutputStream(uri, "w")?.use { output -> temp.inputStream().use { it.copyTo(output) } }
+                    ?: throw IllegalStateException("Could not write the received file")
+                val ready = ContentValues().apply { put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0) }
+                contentResolver.update(uri, ready, null, null)
+                return displayName
+            } catch (error: Exception) {
+                contentResolver.delete(uri, null, null)
+                throw error
+            }
+        }
+        val destination = uniqueDestination(receiveDirectory(), displayName)
+        temp.copyTo(destination, overwrite = false)
+        return destination.name
+    }
+
     private fun safeFileName(input: String): String {
         val name = input.substringAfterLast('/').substringAfterLast('\\')
             .replace(Regex("[\\u0000-\\u001F]"), "_")
@@ -378,10 +408,8 @@ class ShareService : Service() {
                     }
                     if (!accepted) return jsonResponse(Response.Status.FORBIDDEN, "{\"ok\":false,\"error\":\"Transfer was rejected or timed out.\"}")
                 }
-                val directory = receiveDirectory()
-                val destination = uniqueDestination(directory, name)
-                temp.copyTo(destination, overwrite = false)
-                return jsonResponse(Response.Status.OK, "{\"ok\":true,\"name\":${jsonQuote(destination.name)},\"size\":${destination.length()}}")
+                val savedName = saveReceivedFile(temp, name)
+                return jsonResponse(Response.Status.OK, "{\"ok\":true,\"name\":${jsonQuote(savedName)},\"size\":${temp.length()}}")
             } finally { temp.delete() }
         }
 
