@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#0F0F14">
+    android:background="#F4F7FC">
 
     <!-- ========== HOME (Files by Google style) ========== -->
     <LinearLayout
@@ -19,14 +19,15 @@
             android:paddingStart="20dp"
             android:paddingEnd="20dp"
             android:paddingTop="28dp"
-            android:paddingBottom="12dp">
+            android:paddingBottom="16dp"
+            android:background="@drawable/bg_home_header">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="LanDrop"
-                android:textColor="#FFFFFF"
-                android:textSize="28sp"
+                android:textColor="#17233B"
+                android:textSize="30sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -34,8 +35,32 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:text="Browse &amp; share files on Wi‑Fi"
-                android:textColor="#9AA0B4"
+                android:textColor="#64748B"
                 android:textSize="14sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnReceiveMode"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginTop="12dp"
+                android:text="Receiving: Manual"
+                android:textAllCaps="false"
+                android:textSize="12sp"
+                android:textColor="#2563EB"
+                app:strokeColor="#62528A" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnConnect"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="10dp"
+                android:text="Connect to PC / Receive files"
+                android:textAllCaps="false"
+                android:textSize="14sp"
+                android:textColor="#17233B"
+                android:backgroundTint="#2563EB"
+                app:cornerRadius="24dp" />
         </LinearLayout>
 
         <androidx.recyclerview.widget.RecyclerView
@@ -44,7 +69,8 @@
             android:layout_height="0dp"
             android:layout_weight="1"
             android:padding="12dp"
-            android:clipToPadding="false" />
+            android:clipToPadding="false"
+            android:background="#F4F7FC" />
 
         <TextView
             android:layout_width="match_parent"
@@ -52,7 +78,7 @@
             android:padding="16dp"
             android:gravity="center"
             android:text="Open a category → tap to view · select to share"
-            android:textColor="#6B7280"
+            android:textColor="#64748B"
             android:textSize="12sp" />
     </LinearLayout>
 
@@ -72,7 +98,7 @@
             android:gravity="center_vertical"
             android:paddingStart="4dp"
             android:paddingEnd="12dp"
-            android:background="#16161F">
+            android:background="#FFFFFF">
 
             <ImageButton
                 android:id="@+id/btnBack"
@@ -81,7 +107,7 @@
                 android:src="@android:drawable/ic_menu_revert"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Back"
-                android:tint="#FFFFFF" />
+                android:tint="#17233B" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -94,7 +120,7 @@
                     android:id="@+id/tvBrowseTitle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:textColor="#FFFFFF"
+                    android:textColor="#17233B"
                     android:textSize="18sp"
                     android:textStyle="bold"
                     android:maxLines="1"
@@ -105,7 +131,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="Tap to open · Select to share"
-                    android:textColor="#9AA0B4"
+                    android:textColor="#64748B"
                     android:textSize="12sp" />
             </LinearLayout>
 
@@ -116,7 +142,7 @@
                 android:layout_height="40dp"
                 android:text="Select"
                 android:textAllCaps="false"
-                android:textColor="#A78BFA"
+                android:textColor="#2563EB"
                 android:minWidth="0dp"
                 android:paddingHorizontal="12dp" />
         </LinearLayout>
@@ -153,7 +179,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Nothing here yet"
-                    android:textColor="#FFFFFF"
+                    android:textColor="#17233B"
                     android:textSize="18sp"
                     android:textStyle="bold" />
 
@@ -164,7 +190,7 @@
                     android:layout_marginTop="8dp"
                     android:gravity="center"
                     android:text="No items found in this category"
-                    android:textColor="#9AA0B4"
+                    android:textColor="#64748B"
                     android:textSize="14sp" />
             </LinearLayout>
         </FrameLayout>
@@ -175,7 +201,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:background="#16161F"
+            android:background="#FFFFFF"
             android:padding="12dp"
             android:elevation="12dp"
             android:visibility="gone">
@@ -217,7 +243,7 @@
                         android:id="@+id/tvUrl"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:textColor="#FFFFFF"
+                        android:textColor="#17233B"
                         android:textSize="12sp"
                         android:maxLines="1"
                         android:ellipsize="middle" />
@@ -247,7 +273,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="0 selected"
-                    android:textColor="#FFFFFF"
+                    android:textColor="#17233B"
                     android:textSize="14sp"
                     android:textStyle="bold" />
 
@@ -259,7 +285,7 @@
                     android:textAllCaps="false"
                     android:textSize="14sp"
                     app:cornerRadius="24dp"
-                    android:backgroundTint="#7C3AED"
+                    android:backgroundTint="#2563EB"
                     android:paddingHorizontal="20dp" />
             </LinearLayout>
         </LinearLayout>

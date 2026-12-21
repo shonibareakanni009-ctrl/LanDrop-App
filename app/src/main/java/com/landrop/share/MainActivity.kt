@@ -1,6 +1,9 @@
 package com.landrop.share
 
 import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -8,9 +11,12 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.drawable.Drawable
+import android.media.ThumbnailUtils
+import android.util.Size
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.provider.MediaStore
 import android.view.LayoutInflater
 import android.view.View
@@ -22,6 +28,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.GridLayoutManager
@@ -53,12 +60,43 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvUrl: TextView
     private lateinit var tvSelectedCount: TextView
     private lateinit var ivQrSmall: ImageView
+    private lateinit var btnReceiveMode: MaterialButton
+    private lateinit var btnConnect: MaterialButton
 
     private val selected = linkedMapOf<String, ShareItem>()
     private var isSharing = false
     private var selectMode = false
     private var currentCategory = -1
     private var serverUrl: String? = null
+    private var requestReceiverRegistered = false
+
+    private val requestEventsReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val event = intent?.action ?: return
+            if (event == ShareService.ACTION_CONNECTION_REQUEST_EVENT) {
+                val id = intent.getStringExtra(ShareService.EXTRA_REQUEST_ID) ?: return
+                val peer = intent.getStringExtra("peer") ?: "A device on your network"
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("LanDrop connection request")
+                    .setMessage("$peer wants to connect. Approve only if you recognize this device.")
+                    .setPositiveButton("Approve") { _, _ -> sendServiceDecision(ShareService.ACTION_APPROVE_CONNECTION, ShareService.EXTRA_REQUEST_ID, id) }
+                    .setNegativeButton("Reject") { _, _ -> sendServiceDecision(ShareService.ACTION_REJECT_CONNECTION, ShareService.EXTRA_REQUEST_ID, id) }
+                    .setOnCancelListener { sendServiceDecision(ShareService.ACTION_REJECT_CONNECTION, ShareService.EXTRA_REQUEST_ID, id) }
+                    .show()
+            } else if (event == ShareService.ACTION_TRANSFER_REQUEST_EVENT) {
+                val id = intent.getStringExtra(ShareService.EXTRA_TRANSFER_ID) ?: return
+                val fileName = intent.getStringExtra("file_name") ?: "Incoming file"
+                val peer = intent.getStringExtra("peer") ?: "Connected device"
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Approve incoming file?")
+                    .setMessage("$peer wants to send $fileName. Accept this file?")
+                    .setPositiveButton("Accept") { _, _ -> sendServiceDecision(ShareService.ACTION_APPROVE_TRANSFER, ShareService.EXTRA_TRANSFER_ID, id) }
+                    .setNegativeButton("Reject") { _, _ -> sendServiceDecision(ShareService.ACTION_REJECT_TRANSFER, ShareService.EXTRA_TRANSFER_ID, id) }
+                    .setOnCancelListener { sendServiceDecision(ShareService.ACTION_REJECT_TRANSFER, ShareService.EXTRA_TRANSFER_ID, id) }
+                    .show()
+            }
+        }
+    }
     private val io = Executors.newSingleThreadExecutor()
 
     private val categories = listOf(
@@ -72,6 +110,34 @@ class MainActivity : AppCompatActivity() {
     private val requestPerms = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { refreshHomeCounts() }
+
+    private val requestNotificationPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
+    override fun onStart() {
+        super.onStart()
+        if (!requestReceiverRegistered) {
+            val filter = IntentFilter().apply {
+                addAction(ShareService.ACTION_CONNECTION_REQUEST_EVENT)
+                addAction(ShareService.ACTION_TRANSFER_REQUEST_EVENT)
+            }
+            ContextCompat.registerReceiver(this, requestEventsReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            requestReceiverRegistered = true
+        }
+    }
+
+    override fun onStop() {
+        if (requestReceiverRegistered) {
+            unregisterReceiver(requestEventsReceiver)
+            requestReceiverRegistered = false
+        }
+        super.onStop()
+    }
+
+    private fun sendServiceDecision(action: String, extra: String, id: String) {
+        startService(Intent(this, ShareService::class.java).setAction(action).putExtra(extra, id))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -95,11 +161,19 @@ class MainActivity : AppCompatActivity() {
         tvUrl = findViewById(R.id.tvUrl)
         tvSelectedCount = findViewById(R.id.tvSelectedCount)
         ivQrSmall = findViewById(R.id.ivQrSmall)
+        btnReceiveMode = findViewById(R.id.btnReceiveMode)
+        btnConnect = findViewById(R.id.btnConnect)
 
         rvCategories.layoutManager = GridLayoutManager(this, 2)
         rvCategories.adapter = CategoryAdapter(categories) { openCategory(it.id) }
 
         btnBack.setOnClickListener { showHome() }
+        btnReceiveMode.setOnClickListener { showReceiveModeDialog() }
+        btnConnect.setOnClickListener {
+            openCategory(4)
+            if (!isSharing) startSharing()
+        }
+        updateReceiveModeButton()
         btnSelectMode.setOnClickListener { toggleSelectMode() }
         btnToggle.setOnClickListener {
             if (isSharing) stopSharing() else startSharing()
@@ -130,9 +204,44 @@ class MainActivity : AppCompatActivity() {
         })
 
         ensurePerms()
+        ensureNotificationPermission()
         showHome()
         refreshHomeCounts()
         updateSelectedUi()
+    }
+
+    private fun ensureNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    private fun showReceiveModeDialog() {
+        val prefs = getSharedPreferences(ShareService.PREFS_NAME, MODE_PRIVATE)
+        val current = prefs.getString(ShareService.PREF_RECEIVE_MODE, ShareService.RECEIVE_MANUAL)
+        val selectedIndex = if (current == ShareService.RECEIVE_AUTOMATIC) 1 else 0
+        AlertDialog.Builder(this)
+            .setTitle("Incoming file approval")
+            .setMessage("Connection requests always require your approval. This setting controls what happens after a device is connected.")
+            .setSingleChoiceItems(arrayOf(
+                "Manual approval — approve each incoming file",
+                "Automatic — save incoming files after connection approval"
+            ), selectedIndex) { dialog, which ->
+                val mode = if (which == 1) ShareService.RECEIVE_AUTOMATIC else ShareService.RECEIVE_MANUAL
+                prefs.edit().putString(ShareService.PREF_RECEIVE_MODE, mode).apply()
+                updateReceiveModeButton()
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun updateReceiveModeButton() {
+        val mode = getSharedPreferences(ShareService.PREFS_NAME, MODE_PRIVATE)
+            .getString(ShareService.PREF_RECEIVE_MODE, ShareService.RECEIVE_MANUAL)
+        btnReceiveMode.text = if (mode == ShareService.RECEIVE_AUTOMATIC) "Receiving: Automatic" else "Receiving: Manual"
     }
 
     private fun ensurePerms() {
@@ -392,16 +501,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadFiles(): List<ShareItem> {
+        val receiveParent = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir
+        val receivedRoot = File(receiveParent, "LanDrop/Received")
         val roots = listOf(
             File("/storage/emulated/0/Download"),
-            File("/storage/emulated/0/Documents")
+            File("/storage/emulated/0/Documents"),
+            receivedRoot
         ).filter { it.exists() }
 
         val out = mutableListOf<ShareItem>()
         val exts = setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "zip", "rar", "7z", "apk")
         for (root in roots) {
             root.listFiles()?.sortedByDescending { it.lastModified() }?.forEach { f ->
-                if (f.isFile && f.extension.lowercase() in exts && out.size < 200) {
+                if (f.isFile && (root == receivedRoot || f.extension.lowercase() in exts) && out.size < 200) {
                     out.add(
                         ShareItem(
                             id = "file:${f.absolutePath}",
@@ -433,10 +545,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startSharing() {
-        if (selected.isEmpty()) {
-            Toast.makeText(this, "Select at least one item first", Toast.LENGTH_SHORT).show()
-            return
-        }
         progress.visibility = View.VISIBLE
         io.execute {
             val prepared = selected.values.mapNotNull { item ->
@@ -456,8 +564,8 @@ class MainActivity : AppCompatActivity() {
             }
             runOnUiThread {
                 progress.visibility = View.GONE
-                if (prepared.isEmpty()) {
-                    Toast.makeText(this, "Could not prepare files", Toast.LENGTH_SHORT).show()
+                if (selected.isNotEmpty() && prepared.isEmpty()) {
+                    Toast.makeText(this, "Could not prepare the selected files", Toast.LENGTH_SHORT).show()
                     return@runOnUiThread
                 }
                 val intent = Intent(this, ShareService::class.java).apply {
@@ -467,6 +575,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 ContextCompat.startForegroundService(this, intent)
                 isSharing = true
+                btnToggle.isEnabled = true
                 btnToggle.text = "Stop Sharing"
                 val ip = ShareService.getLocalIpAddress(this)
                 serverUrl = "http://$ip:${ShareService.PORT}"
@@ -474,7 +583,8 @@ class MainActivity : AppCompatActivity() {
                 ivQrSmall.setImageBitmap(makeQr(serverUrl!!))
                 statusBar.visibility = View.VISIBLE
                 shareBar.visibility = View.VISIBLE
-                Toast.makeText(this, "Sharing ${prepared.size} item(s)", Toast.LENGTH_SHORT).show()
+                val message = if (prepared.isEmpty()) "LanDrop is ready to receive files" else "Sharing ${prepared.size} item(s)"
+                Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -539,7 +649,8 @@ class MainActivity : AppCompatActivity() {
             h.title.text = c.title
             h.count.text = if (c.count > 0) "${c.count} items" else "Open"
             h.icon.setImageResource(c.iconRes)
-            h.icon.setColorFilter(0xFFA78BFA.toInt())
+            val accents = intArrayOf(0xFF2563EB.toInt(), 0xFFEA580C.toInt(), 0xFF059669.toInt(), 0xFF7C3AED.toInt(), 0xFFD97706.toInt())
+            h.icon.setColorFilter(accents[pos % accents.size])
             h.itemView.setOnClickListener { onClick(c) }
         }
         fun updateCounts(counts: List<Int>) {
@@ -561,7 +672,18 @@ class MainActivity : AppCompatActivity() {
         override fun getItemCount() = items.size
         override fun onBindViewHolder(h: VH, pos: Int) {
             val item = items[pos]
-            h.thumb.setImageURI(item.mediaUri)
+            if (item.type == ShareItem.Type.VIDEO) {
+                try {
+                    val videoFile = File(item.path)
+                    val bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        ThumbnailUtils.createVideoThumbnail(videoFile, Size(480, 320), null)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        ThumbnailUtils.createVideoThumbnail(item.path, MediaStore.Images.Thumbnails.MINI_KIND)
+                    }
+                    if (bitmap != null) h.thumb.setImageBitmap(bitmap) else h.thumb.setImageURI(item.mediaUri)
+                } catch (_: Exception) { h.thumb.setImageURI(item.mediaUri) }
+            } else h.thumb.setImageURI(item.mediaUri)
             if (item.type == ShareItem.Type.VIDEO && item.durationMs > 0) {
                 h.duration.visibility = View.VISIBLE
                 h.duration.text = fmtDur(item.durationMs)
