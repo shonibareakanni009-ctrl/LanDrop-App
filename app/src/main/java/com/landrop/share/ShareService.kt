@@ -234,7 +234,7 @@ class ShareService : Service() {
         getSystemService(NotificationManager::class.java).cancel(decision.id.hashCode())
     }
 
-    private fun sessionToken(session: IHTTPSession): String? {
+    private fun sessionToken(session: NanoHTTPD.IHTTPSession): String? {
         val cookieHeader = session.headers["cookie"] ?: return null
         return cookieHeader.split(';').asSequence().map { it.trim() }
             .firstOrNull { it.startsWith("landrop_session=") }
