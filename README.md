@@ -40,4 +40,4 @@ GitHub Actions builds an APK on pushes to `main`/`master`, pull requests targeti
 - The phone and browser device must be able to reach each other over the same local network. Guest Wi-Fi isolation or some hotspot configurations may prevent connections.
 - Android notifications must be allowed for connection and manual transfer approval prompts.
 - The receive folder is app-specific external storage. Android may remove it when the app is uninstalled.
-- This local HTTP service is intended for trusted private networks. Do not expose port 8080 to the public internet.
+- **Transport limitation:** the current local HTTP transfer channel is not end-to-end encrypted. Session access is limited to the approving device's LAN IP, but a network observer may still inspect traffic. Use only a trusted, private Wi-Fi network; do not use guest/public Wi-Fi for sensitive files or expose port 8080 to the internet. HTTPS with a trusted local certificate is a separate security upgrade.
